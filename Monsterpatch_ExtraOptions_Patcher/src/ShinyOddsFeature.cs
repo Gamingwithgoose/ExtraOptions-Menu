@@ -320,7 +320,7 @@ namespace Goose.Monsterpatch.ShinyOddsPatcher
         {
             int currentIndex = FindClosestChoiceIndex(RuntimeGetCurrentOdds());
 
-            currentIndex += direction > 0 ? 1 : -1;
+            currentIndex += direction > 0 ? -1 : 1;
             if (currentIndex >= MenuOddsChoices.Length)
                 currentIndex = 0;
             if (currentIndex < 0)
