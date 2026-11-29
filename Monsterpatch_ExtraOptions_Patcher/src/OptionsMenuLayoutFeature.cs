@@ -90,6 +90,9 @@ namespace Goose.Monsterpatch.OptionsMenuLayoutPatcher
                 float spacing=Math.Max(_minRowSpacing,Math.Min(_maxRowSpacing,_rowSpacing));
                 float centerY=_autoCenter?_baselineCenterY:GetRowY(rows[0]);
                 centerY+=_verticalOffset;
+                // Lift the expanded menu by half a row when SATs is present,
+                // including installations with an existing config.
+                if(rows.Any(r=>GetUnityName(r)=="satsRate")) centerY+=spacing*0.5f;
                 float startY=centerY+spacing*(rows.Count-1)*0.5f;
                 for(int i=0;i<rows.Count;i++)SetRowY(rows[i],startY-i*spacing);
                 WireExtraRows(rows);
