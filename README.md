@@ -12,6 +12,7 @@ Monsterpatch Extra Options replaces the older separate option patchers with one 
 
 - Shiny Odds option row
 - EXP Rate option row
+- SATs Multiplier option row
 - Options menu layout/reflow for the latest game update
 
 The latest game update added more vanilla Options menu rows, so this build reflows the menu around the new layout and includes the newer rows:
@@ -24,6 +25,7 @@ The latest game update added more vanilla Options menu rows, so this build reflo
 - Pixel Filter
 - Shiny Odds
 - EXP Rate
+- SATs Multiplier
 - Dim Light
 - Battle Cam Move
 
@@ -90,9 +92,18 @@ GlobalExpMultiplier = 1
 
 The multiplier is applied immediately before the native EXP rounding call. At 1x the beta formula is unchanged.
 
+### SATs Multiplier
+
+Adds a SATs Multiplier row with 1x (vanilla), 2x and 3x. Scales positive amounts entering GameScript.AddSATS(int), including sales and rewards. Purchases and other negative amounts remain unchanged; the native 999999 wallet cap remains active. The setting is persisted in the same config. Existing balances are not multiplied.
+
+```ini
+[SATs Multiplier]
+GlobalSatsMultiplier = 1
+```
+
 ### Options menu layout
 
-The Options menu layout is updated for the latest game update. It reflows the vanilla rows and the added Shiny Odds / EXP Rate rows so the menu stays aligned with the new Dim Light and Battle Cam Move options.
+The Options menu layout is updated for the latest game update. It reflows the vanilla rows and the added Shiny Odds / EXP Rate / SATs Multiplier rows so the menu stays aligned with the new Dim Light and Battle Cam Move options.
 
 Default v0.1.3 layout settings:
 
@@ -140,7 +151,7 @@ BepInEx\config\goose.monsterpatch.extraoptions.cfg
 
 [General]
 
-## Enables the custom Options menu rows for Shiny Odds and EXP Rate.
+## Enables the custom Options menu rows for Shiny Odds, EXP Rate and SATs Multiplier.
 # Setting type: Boolean
 # Default value: true
 PatchOptionsMenu = true
@@ -158,6 +169,13 @@ OddsDenominator = 200
 # Setting type: Single
 # Default value: 1
 GlobalExpMultiplier = 1
+
+[SATs Multiplier]
+
+## Positive SATs income multiplier. Valid values: 1, 2, 3
+# Setting type: Int32
+# Default value: 1
+GlobalSatsMultiplier = 1
 
 [Options Menu Layout]
 

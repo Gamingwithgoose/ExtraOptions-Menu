@@ -77,12 +77,13 @@ namespace Goose.Monsterpatch.OptionsMenuLayoutPatcher
                 AddVisibleRow(rows,filterRow);
                 AddVisibleRow(rows,TransformFind(root,"shinyOdds"));
                 AddVisibleRow(rows,TransformFind(root,"expRate"));
+                AddVisibleRow(rows,TransformFind(root,"satsRate"));
                 AddVisibleRow(rows,GetRowFromTextField(menu,"dimText") ?? TransformFind(root,"dimFilter"));
                 AddVisibleRow(rows,GetRowFromTextField(menu,"battleCamMoveText") ?? TransformFind(root,"battleCamMove"));
                 rows=DistinctByReference(rows).Where(r=>r!=null && IsActiveSelf(GetGameObject(r))).ToList();
                 if(rows.Count==0)return;
 
-                bool hasCustom=rows.Any(r=>GetUnityName(r)=="shinyOdds"||GetUnityName(r)=="expRate");
+                bool hasCustom=rows.Any(r=>GetUnityName(r)=="shinyOdds"||GetUnityName(r)=="expRate"||GetUnityName(r)=="satsRate");
                 if(!_reflowVanillaRows && !hasCustom)return;
 
                 CaptureBaseline(vanillaRows.Count>0?vanillaRows:rows);
@@ -91,9 +92,40 @@ namespace Goose.Monsterpatch.OptionsMenuLayoutPatcher
                 centerY+=_verticalOffset;
                 float startY=centerY+spacing*(rows.Count-1)*0.5f;
                 for(int i=0;i<rows.Count;i++)SetRowY(rows[i],startY-i*spacing);
+                WireExtraRows(rows);
                 if(_debugLogging)Log($"Reflowing {rows.Count} row(s): spacing={spacing}, centerY={centerY}. Rows include latest Dim Light and Battle Cam Move menu items.");
             } catch(Exception ex){Console.WriteLine("[Monsterpatch Options Menu Layout Patcher] RuntimeReflowOptionsMenu failed: "+ex.Message);}
         }
+        // Rebuild vertical links across the visible rows after all clones exist.
+        // Preserve horizontal links and outer menu exits; only touch boundaries
+        // involving a custom row, leaving vanilla-to-vanilla navigation alone.
+        private static bool IsExtraRow(object row)
+        {
+            string name=GetUnityName(row);
+            return name=="shinyOdds" || name=="expRate" || name=="satsRate";
+        }
+        private static void WireExtraRows(List<object> rows)
+        {
+            for(int i=0;i+1<rows.Count;i++)
+            {
+                if(!IsExtraRow(rows[i]) && !IsExtraRow(rows[i+1])) continue;
+                var upper=GetComponentsInChildrenByTypeName(rows[i],"UnityEngine.UI.Selectable",false);
+                var lower=GetComponentsInChildrenByTypeName(rows[i+1],"UnityEngine.UI.Selectable",false);
+                if(upper.Length==0 || lower.Length==0) continue;
+                for(int j=0;j<upper.Length;j++) SetVerticalLink(upper[j],"selectOnDown",lower[Math.Min(j,lower.Length-1)]);
+                for(int j=0;j<lower.Length;j++) SetVerticalLink(lower[j],"selectOnUp",upper[Math.Min(j,upper.Length-1)]);
+            }
+        }
+        private static void SetVerticalLink(object selectable,string property,object target)
+        {
+            object nav=GetProp(selectable,"navigation");
+            if(nav==null || target==null) return;
+            var mode=nav.GetType().GetProperty("mode");
+            if(mode!=null) SetProp(nav,"mode",Enum.Parse(mode.PropertyType,"Explicit"));
+            SetProp(nav,property,target);
+            SetProp(selectable,"navigation",nav);
+        }
+
         private static object GetRowFromTextField(object menu,string field){object text=GetField(menu,field); object t=GetTransform(text); return t!=null?GetParent(t):null;}
         private static void AddVisibleRow(List<object> rows,object row){if(row!=null && IsActiveSelf(GetGameObject(row)))rows.Add(row);}
         private static List<object> DistinctByReference(List<object> rows){var result=new List<object>(); foreach(var r in rows) if(r!=null && !result.Any(x=>ReferenceEquals(x,r))) result.Add(r); return result;}

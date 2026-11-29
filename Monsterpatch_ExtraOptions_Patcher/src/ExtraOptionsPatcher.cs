@@ -18,8 +18,9 @@ namespace Goose.Monsterpatch.ExtraOptions
             ExtraOptionsConfig.EnsureDefaultConfig();
             Goose.Monsterpatch.ExpRatesPatcher.ExpRatesPatcher.InitializeFeature();
             Goose.Monsterpatch.ShinyOddsPatcher.ShinyOddsPatcher.InitializeFeature();
+            Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.InitializeFeature();
             Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.InitializeFeature();
-            Log($"{PatcherName} {PatcherVersion} loaded. One patcher controls EXP Rate, Shiny Odds, and latest Options layout.");
+            Log($"{PatcherName} {PatcherVersion} loaded. One patcher controls EXP Rate, Shiny Odds, SATs Multiplier, and latest Options layout.");
         }
 
         public static void Patch(AssemblyDefinition assembly)
@@ -32,6 +33,7 @@ namespace Goose.Monsterpatch.ExtraOptions
 
             Goose.Monsterpatch.ExpRatesPatcher.ExpRatesPatcher.PatchFeature(assembly);
             Goose.Monsterpatch.ShinyOddsPatcher.ShinyOddsPatcher.PatchFeature(assembly);
+            Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.PatchFeature(assembly);
             Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.PatchFeature(assembly);
             Log("Patch complete. Added Extra Options rows and runtime handlers.");
         }
@@ -74,7 +76,7 @@ namespace Goose.Monsterpatch.ExtraOptions
 
 [General]
 
-## Enables the custom Options menu rows for Shiny Odds and EXP Rate.
+## Enables the custom Options menu rows for Shiny Odds, EXP Rate and SATs Multiplier.
 # Setting type: Boolean
 # Default value: true
 PatchOptionsMenu = true
@@ -92,6 +94,13 @@ OddsDenominator = 200
 # Setting type: Single
 # Default value: 1
 GlobalExpMultiplier = 1
+
+[SATs Multiplier]
+
+## Positive SATs income multiplier. Valid values: 1, 2, 3
+# Setting type: Int32
+# Default value: 1
+GlobalSatsMultiplier = 1
 
 [Options Menu Layout]
 
