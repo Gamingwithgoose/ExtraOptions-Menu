@@ -3,3 +3,6 @@
 /release/
 /build.log
 /lib/
+
+**/.vs/
+/Release/

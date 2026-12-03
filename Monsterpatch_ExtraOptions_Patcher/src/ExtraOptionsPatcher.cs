@@ -9,7 +9,7 @@ namespace Goose.Monsterpatch.ExtraOptions
     public static class ExtraOptionsPatcher
     {
         private const string PatcherName = "Monsterpatch Extra Options";
-        private const string PatcherVersion = "v0.1.3";
+        private const string PatcherVersion = "v0.3.3";
 
         public static IEnumerable<string> TargetDLLs => new[] { "Assembly-CSharp.dll" };
 
@@ -20,7 +20,7 @@ namespace Goose.Monsterpatch.ExtraOptions
             Goose.Monsterpatch.ShinyOddsPatcher.ShinyOddsPatcher.InitializeFeature();
             Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.InitializeFeature();
             Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.InitializeFeature();
-            Log($"{PatcherName} {PatcherVersion} loaded. One patcher controls EXP Rate, Shiny Odds, SATs Multiplier, and latest Options layout.");
+            Log($"{PatcherName} {PatcherVersion} loaded. One patcher controls EXP Rate, Shiny Odds, SATs Multiplier, and categorized Options layout.");
         }
 
         public static void Patch(AssemblyDefinition assembly)
@@ -159,3 +159,11 @@ DebugLogging = true
         }
     }
 }
+
+
+
+
+
+
+
+

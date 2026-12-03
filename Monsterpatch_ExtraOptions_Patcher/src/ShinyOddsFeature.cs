@@ -232,7 +232,7 @@ namespace Goose.Monsterpatch.ShinyOddsPatcher
                 }
 
                 object shinyGameObject = GetProp(shinyRow, "gameObject");
-                if (!IsUnityNull(shinyGameObject))
+                if (!Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.CategoriesEnabled && !IsUnityNull(shinyGameObject))
                     Call(shinyGameObject, "SetActive", true);
 
                 object shinyTextTransform = Call(shinyRow, "Find", "txtFilter");
@@ -240,7 +240,7 @@ namespace Goose.Monsterpatch.ShinyOddsPatcher
                 if (!IsUnityNull(shinyText))
                     SetProp(shinyText, "text", "Shiny Odds: 1/" + RuntimeGetCurrentOdds());
 
-                WireShinyNavigation(filterRow, shinyRow);
+                if(!Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.CategoriesEnabled)WireShinyNavigation(filterRow, shinyRow);
             }
             catch (Exception ex)
             {
@@ -513,15 +513,13 @@ namespace Goose.Monsterpatch.ShinyOddsPatcher
             return Call(gameObject, "GetComponent", componentType);
         }
 
-        private static Type FindType(string fullName)
-        {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                Type type = assembly.GetType(fullName, false);
-                if (type != null)
-                    return type;
+        private static readonly Dictionary<string,Type> TypeCache=new Dictionary<string,Type>();
+        private static Type FindType(string name){
+            if(TypeCache.TryGetValue(name,out var found))return found;
+            foreach(var asm in AppDomain.CurrentDomain.GetAssemblies()){
+                var t=asm.GetType(name,false);
+                if(t!=null){TypeCache[name]=t;return t;}
             }
-
             return null;
         }
 
@@ -946,3 +944,5 @@ StartSelectionOnShinyRow = false
         }
     }
 }
+
+

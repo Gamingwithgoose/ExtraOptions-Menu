@@ -80,7 +80,7 @@ namespace Goose.Monsterpatch.ExpRatesPatcher
             {
                 object filterRow=GetFilterRow(menu); object root=filterRow!=null?GetParent(filterRow):null; if(filterRow==null||root==null)return;
                 object row=TransformFind(root,RowName); if(row==null) { object clone=InstantiateUnder(GetGameObject(filterRow),root); if(clone==null) { if(_debugLogging) Console.WriteLine("[Monsterpatch EXP Rates Patcher] Failed to clone Filter row."); return; } SetUnityName(clone,RowName); row=GetTransform(clone); }
-                object shiny=TransformFind(root,"shinyOdds"); object anchor=shiny??filterRow; SetSiblingIndex(row,GetSiblingIndex(anchor)+1); SetActive(GetGameObject(row),true); SetRowText(row,"EXP Rate: "+FormatMultiplier(RuntimeGetCurrentGlobalExpMultiplier())); BasicWireNavigation(anchor,row);
+                object shiny=TransformFind(root,"shinyOdds"); object anchor=shiny??filterRow; if(!Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.CategoriesEnabled){SetSiblingIndex(row,GetSiblingIndex(anchor)+1); SetActive(GetGameObject(row),true);} SetRowText(row,"EXP Rate: "+FormatMultiplier(RuntimeGetCurrentGlobalExpMultiplier())); if(!Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.CategoriesEnabled)BasicWireNavigation(anchor,row);
             } catch(Exception ex) { Console.WriteLine("[Monsterpatch EXP Rates Patcher] RuntimeEnsureExpRateRow failed: "+ex.Message); }
         }
         public static bool RuntimeHandleFilterChoice(object menu,int delta)
@@ -88,7 +88,7 @@ namespace Goose.Monsterpatch.ExpRatesPatcher
             try
             {
                 object selected=GetCurrentSelectedGameObject(); if(!IsTransformUnderNamedAncestor(GetTransform(selected),RowName)) return false;
-                int idx=FindClosestMultiplierIndex(RuntimeGetCurrentGlobalExpMultiplier())+delta; if(idx<0)idx=MenuMultiplierChoices.Length-1; if(idx>=MenuMultiplierChoices.Length)idx=0; _globalExpMultiplier=MenuMultiplierChoices[idx]; WriteMultiplierToConfig(_globalExpMultiplier); RuntimeEnsureExpRateRow(menu); return true;
+                int idx=FindClosestMultiplierIndex(RuntimeGetCurrentGlobalExpMultiplier())+delta; if(idx<0)idx=MenuMultiplierChoices.Length-1; if(idx>=MenuMultiplierChoices.Length)idx=0; _globalExpMultiplier=MenuMultiplierChoices[idx]; WriteMultiplierToConfig(_globalExpMultiplier); menu.GetType().GetMethod("RefreshUI",Type.EmptyTypes)?.Invoke(menu,null); return true;
             } catch(Exception ex) { Console.WriteLine("[Monsterpatch EXP Rates Patcher] RuntimeHandleFilterChoice failed: "+ex.Message); return false; }
         }
         private static bool Approximately(float a,float b)=>Math.Abs(a-b)<0.0001f;
@@ -228,21 +228,12 @@ namespace Goose.Monsterpatch.ExpRatesPatcher
             return InvokeMethod(transform, "GetChild", index);
         }
 
-        private static Type FindType(string fullOrShortName)
-        {
-            foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                Type t = asm.GetType(fullOrShortName, false);
-                if (t != null) return t;
-                try
-                {
-                    foreach (Type candidate in asm.GetTypes())
-                    {
-                        if (candidate.FullName == fullOrShortName || candidate.Name == fullOrShortName)
-                            return candidate;
-                    }
-                }
-                catch { }
+        private static readonly Dictionary<string,Type> TypeCache=new Dictionary<string,Type>();
+        private static Type FindType(string name){
+            if(TypeCache.TryGetValue(name,out var found))return found;
+            foreach(var asm in AppDomain.CurrentDomain.GetAssemblies()){
+                var t=asm.GetType(name,false);
+                if(t!=null){TypeCache[name]=t;return t;}
             }
             return null;
         }
@@ -529,3 +520,6 @@ DebugLogging = {_debugLogging}
         private static void Log(string msg)=>Console.WriteLine("[Monsterpatch EXP Rates Patcher] "+msg);
     }
 }
+
+
+

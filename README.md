@@ -275,3 +275,10 @@ Remove old separate option patchers from `BepInEx\patchers` and keep only:
 ```text
 Monsterpatch_ExtraOptions_Patcher.dll
 ```
+
+## Categorized Options (v0.3.3)
+
+Options opens to Audio/Video, Gameplay, and Custom where available. Back returns to the category list; Confirm saves and exits. Every fresh opening resets the category selection. The category buttons are outside the native GridLayoutGroup so their geometry is not overwritten by Unity.
+
+Build the patcher with build.bat. Install only Release\BepInEx\patchers\Monsterpatch_ExtraOptions_Patcher.dll (requires BepInEx 5). 
+
