@@ -222,7 +222,7 @@ namespace Goose.Monsterpatch.OptionsMenuLayoutPatcher
             var audio=new[]{"musicText","sfxText","fullscreenText","resolutionText","vSyncText","filterText","dimText"}.Select(f=>GetRowFromTextField(menu,f)).ToList();
             var gameplay=new[]{"battleCamMoveText","pauseInBackgroundText","runModeText"}.Select(f=>GetRowFromTextField(menu,f)).ToList();
             if(audio.Any(x=>x==null)||gameplay.Any(x=>x==null)){Log("Category initialization skipped: native row missing.");return null;}
-            var custom=new[]{"shinyOdds","expRate","satsRate"}.Select(n=>TransformFind(root,n)).Where(x=>x!=null).ToList();
+            var custom=new[]{"shinyOdds","expRate","satsRate","worldZoom"}.Select(n=>TransformFind(root,n)).Where(x=>x!=null).ToList();
             var owner=GetField(menu,"menuScript")??GetField(menu,"gameScript");
             // Unity objects may compare equal to null despite a managed wrapper.
             if(owner==null||GetField(owner,"menuOptions")==null)owner=GetField(menu,"gameScript");

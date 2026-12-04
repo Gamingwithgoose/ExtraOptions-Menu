@@ -9,7 +9,7 @@ using Mono.Cecil.Cil;
 
 namespace Goose.Monsterpatch.SatsRatesPatcher
 {
-    public static class SatsRatesPatcher
+    public static partial class SatsRatesPatcher
     {
         private const string PatcherName = "Monsterpatch Extra Options - SATs Multiplier";
         private const string PatcherVersion = "v0.1.3";
