@@ -9,7 +9,7 @@ namespace Goose.Monsterpatch.ExtraOptions
     public static class ExtraOptionsPatcher
     {
         private const string PatcherName = "Monsterpatch Extra Options";
-        private const string PatcherVersion = "v0.3.4";
+        private const string PatcherVersion = "v0.3.7";
 
         public static IEnumerable<string> TargetDLLs => new[] { "Assembly-CSharp.dll" };
 
@@ -21,7 +21,7 @@ namespace Goose.Monsterpatch.ExtraOptions
             Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.InitializeFeature();
             Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.InitializeFeature();
             Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.InitializeZoom();
-            Log($"{PatcherName} {PatcherVersion} loaded. One patcher controls EXP Rate, Shiny Odds, SATs Multiplier, and categorized Options layout.");
+            Log($"{PatcherName} {PatcherVersion} loaded. One patcher controls EXP Rate, Sparkly Odds, SATs Multiplier, and native Custom tab.");
         }
 
         public static void Patch(AssemblyDefinition assembly)
@@ -37,6 +37,7 @@ namespace Goose.Monsterpatch.ExtraOptions
             Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.PatchFeature(assembly);
             Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.PatchZoom(assembly);
             Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.PatchFeature(assembly);
+            RetroModes.Patch(assembly);
             Log("Patch complete. Added Extra Options rows and runtime handlers.");
         }
 
@@ -78,17 +79,17 @@ namespace Goose.Monsterpatch.ExtraOptions
 
 [General]
 
-## Enables the custom Options menu rows for Shiny Odds, EXP Rate and SATs Multiplier.
+## Enables the custom Options menu rows for Sparkly Odds, EXP Rate and SATs Multiplier.
 # Setting type: Boolean
 # Default value: true
 PatchOptionsMenu = true
 
 [Shiny Odds]
 
-## Shiny odds denominator. Valid values: 200, 150, 100, 50, 25
+## Shiny odds denominator. Valid values: 300, 200, 150, 100, 50, 25
 # Setting type: Int32
-# Default value: 200
-OddsDenominator = 200
+# Default value: 300
+OddsDenominator = 300
 
 [EXP Rate]
 
@@ -106,7 +107,7 @@ GlobalSatsMultiplier = 1
 
 [Options Menu Layout]
 
-## Enables the extra options menu layout reflow. Updated for the latest Dim Light and Battle Cam Move rows.
+## Legacy layout settings are retained for older releases; the current mod uses the native Custom tab.
 # Setting type: Boolean
 # Default value: true
 Enabled = true

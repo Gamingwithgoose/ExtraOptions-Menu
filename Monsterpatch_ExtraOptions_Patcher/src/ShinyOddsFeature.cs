@@ -9,17 +9,17 @@ namespace Goose.Monsterpatch.ShinyOddsPatcher
 {
     public static class ShinyOddsPatcher
     {
-        public const string PatcherName = "Monsterpatch Extra Options - Shiny Odds";
-        public const string PatcherVersion = "v0.1.3";
+        public const string PatcherName = "Monsterpatch Extra Options - Sparkly Odds";
+        public const string PatcherVersion = "v0.1.4";
 
-        private const int VanillaOddsDenominator = 200;
+        private const int VanillaOddsDenominator = 300;
         private const int MinOddsDenominator = 1;
         private const int MaxOddsDenominator = 200000;
 
         private const string PlayerPrefsOddsKey = "GooseExtraOptionsShinyOddsDenominator";
         private const string PlayerPrefsIndexKey = "GooseExtraOptionsShinyOddsIndex";
 
-        private static readonly int[] MenuOddsChoices = new[] { 200, 150, 100, 50, 25 };
+        private static readonly int[] MenuOddsChoices = new[] { 300, 200, 150, 100, 50, 25 };
 
         private static int _oddsDenominator = VanillaOddsDenominator;
         private static int _oddsIndex = 0;
@@ -238,7 +238,7 @@ namespace Goose.Monsterpatch.ShinyOddsPatcher
                 object shinyTextTransform = Call(shinyRow, "Find", "txtFilter");
                 object shinyText = GetComponentByTypeName(shinyTextTransform, "TMPro.TMP_Text");
                 if (!IsUnityNull(shinyText))
-                    SetProp(shinyText, "text", "Shiny Odds: 1/" + RuntimeGetCurrentOdds());
+                    SetProp(shinyText, "text", "Sparkly Odds: 1/" + RuntimeGetCurrentOdds());
 
                 if(!Goose.Monsterpatch.OptionsMenuLayoutPatcher.OptionsMenuLayoutPatcher.CategoriesEnabled)WireShinyNavigation(filterRow, shinyRow);
             }
@@ -782,8 +782,8 @@ $@"## Monsterpatch Extra Options
 [Shiny Odds]
 
 ## Denominator for shiny odds.
-## Menu choices are: 200, 150, 100, 50, 25.
-## 200 = vanilla 1/200.
+## Menu choices are: 300, 200, 150, 100, 50, 25.
+## 300 = vanilla 1/300.
 ## 25 = 1/25.
 OddsDenominator = {odds}
 

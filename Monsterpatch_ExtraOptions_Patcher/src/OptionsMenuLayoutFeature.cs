@@ -1,316 +1,284 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
+using Goose.Monsterpatch.ExtraOptions;
 
 namespace Goose.Monsterpatch.OptionsMenuLayoutPatcher
 {
     public static class OptionsMenuLayoutPatcher
     {
-        private const string PatcherName="Monsterpatch Extra Options - Layout";
-        private const string PatcherVersion="v0.3.3";
-        private const string ConfigFileName="goose.monsterpatch.extraoptions.cfg";
-        private static bool _enabled=true; public static bool CategoriesEnabled=>_enabled;
-        private static bool _initialized;
+        // Existing feature rows must leave visibility and navigation to the native tab system.
+        public static bool CategoriesEnabled => true;
+        private static bool menuEnabled = true;
+        private const string CustomTab = "gooseCustomTab";
+        private const string RetroRow = "gooseRetroFilter";
+        private static readonly string[] CustomRows = { "shinyOdds", "expRate", "satsRate", "worldZoom", RetroRow };
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, TabState> States =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<object, TabState>();
+        private sealed class TabState { public bool Ready; public string[] RowNames; }
 
-
-        // TargetDLLs is owned by Monsterpatch_ExtraOptions_Patcher.
-        public static void InitializeFeature(){LoadConfig(); Log($"{PatcherName} {PatcherVersion} loaded. Enabled={_enabled}.");}
-        public static void PatchFeature(AssemblyDefinition assembly){ if(assembly==null){Log("Assembly was null.");return;} int result=PatchOptionsRefreshUI(assembly); Log($"OptionsMenuScript.RefreshUI layout patch result={result} insertion(s). Category selector and grouped rows installed."); }
-        public static void FinishFeature(){}
-        private static readonly string[] CategoryLabels={"Audio/Video","Gameplay","Custom"};
-        private sealed class PageState
+        public static void InitializeFeature()
         {
-            public int Page=-1;
-            public object Panel, Confirm, Back;
-            public List<object>[] Rows;
-            public List<object> Choices=new List<object>();
-            public int AppliedPage=int.MinValue; public float CursorX=-3, CursorY=0; public DateTime LayoutStamp; public bool LayoutLoaded; public bool GeometryDone; public Dictionary<string,float[]> Layout;
+            try
+            {
+                var path = ExtraOptionsConfig.ConfigPath;
+                if (File.Exists(path))
+                    foreach (var line in File.ReadAllLines(path))
+                    {
+                        var p = line.Split(new[] {'='}, 2);
+                        if (p.Length == 2 && p[0].Trim().Equals("PatchOptionsMenu", StringComparison.OrdinalIgnoreCase)
+                            && bool.TryParse(p[1].Trim(), out var enabled)) menuEnabled = enabled;
+                    }
+            }
+            catch (Exception ex) { Log("Config: " + ex.Message); }
         }
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object,PageState> Pages=new System.Runtime.CompilerServices.ConditionalWeakTable<object,PageState>();
-        private static int PatchOptionsRefreshUI(AssemblyDefinition assembly)
+        public static void FinishFeature() { }
+
+        public static void PatchFeature(AssemblyDefinition assembly)
         {
-            var module=assembly.MainModule;
-            var options=module.Types.Single(t=>t.Name=="OptionsMenuScript");
-            var refresh=options.Methods.Single(m=>m.Name=="RefreshUI"&&m.HasBody);
-            var il=refresh.Body.GetILProcessor();
-            var runtime=ImportRuntimeMethod(module,nameof(RuntimeReflowOptionsMenu));
-            foreach(var ret in refresh.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ret).ToArray()){
-                ret.OpCode=OpCodes.Ldarg_0;
-                var call=Instruction.Create(OpCodes.Call,runtime);
-                il.InsertAfter(ret,call);il.InsertAfter(call,Instruction.Create(OpCodes.Ret));
-            }
-            Prefix(options,"Confirm",nameof(RuntimeResetPage),module);
-            Guard(options,"Cancel",nameof(RuntimeReturnToList),module);
-            foreach(string name in new[]{"MenuScript","GameScript"}){ var owner=module.Types.Single(t=>t.Name==name); Guard(owner,"Cancel",nameof(RuntimeOwnerCancel),module); Prefix(owner,"Options",nameof(RuntimeOwnerOpen),module); }
-            var hover=options.Methods.Single(m=>m.Name=="HoverButton"&&m.HasBody&&m.Parameters.Count==1);
-            var hil=hover.Body.GetILProcessor();
-            foreach(var ret in hover.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ret).ToArray()){
-                ret.OpCode=OpCodes.Ldarg_0;
-                var arg=Instruction.Create(OpCodes.Ldarg_1);hil.InsertAfter(ret,arg);
-                var call=Instruction.Create(OpCodes.Call,ImportRuntimeMethod(module,nameof(RuntimeAlignCursor)));
-                hil.InsertAfter(arg,call);hil.InsertAfter(call,Instruction.Create(OpCodes.Ret));
-            } return 8;
-        }
-        private static void Prefix(TypeDefinition type,string name,string hook,ModuleDefinition module){
-            var method=type.Methods.Single(m=>m.Name==name&&m.HasBody&&m.Parameters.Count==0);
-            var il=method.Body.GetILProcessor();var first=method.Body.Instructions[0];
-            il.InsertBefore(first,Instruction.Create(OpCodes.Ldarg_0));
-            il.InsertBefore(first,Instruction.Create(OpCodes.Call,ImportRuntimeMethod(module,hook)));
-        }
-        public static void RuntimeOwnerOpen(object owner){
-            try{
-                var panel=GetField(owner,"menuOptions");
-                if(GetProp(panel,"activeSelf") is bool active&&active)return;
-                RuntimeResetPage(GetField(owner,"optionsMenuScript"));
-            }catch(Exception ex){Log("Reset on open failed: "+ex);}
-        }
-        public static void RuntimeResetPage(object menu){
-            if(menu==null||!Pages.TryGetValue(menu,out var state))return;
-            state.Page=-1;state.AppliedPage=int.MinValue;
-        }
-        private static float RectDimension(object row,string dimension){
-            return GetVectorComponent(GetProp(row,"rect"),dimension);
-        }
-        private static Dictionary<string,float[]> LoadLayout(){
-            var result=new Dictionary<string,float[]>(StringComparer.OrdinalIgnoreCase){
-                {"Audio/Video",new[]{174f,76f,180f,24f,0f,0f}},
-                {"Gameplay",new[]{174f,110f,180f,24f,0f,0f}},
-                {"Custom",new[]{174f,144f,180f,24f,0f,0f}},
-                {"Back",new[]{270f,244f,96f,30f,0f,0f}},
-                {"Confirm",new[]{390f,244f,96f,30f,0f,0f}},
-                {"Cursor",new[]{-3f,0f}}
-            };
-            var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"BepInEx","config","goose.extraoptions.layout.ini");
-            if(!File.Exists(path))return result;
-            foreach(var line in File.ReadAllLines(path)){
-                var pair=line.Split(new[]{'='},2);
-                if(pair.Length!=2||!result.ContainsKey(pair[0].Trim()))continue;
-                var parts=pair[1].Split(',');
-                var values=new float[parts.Length];
-                if(parts.Length!=result[pair[0].Trim()].Length)continue;
-                bool ok=true;for(int i=0;i<parts.Length;i++)if(!float.TryParse(parts[i],NumberStyles.Float,CultureInfo.InvariantCulture,out values[i])||float.IsNaN(values[i])||float.IsInfinity(values[i])){ok=false;break;}
-                if(ok)result[pair[0].Trim()]=values;
-            }
-            return result;
-        }
-        private static void SetRectSize(object t,float w,float h){
-            if(t==null)return;
-            var size=GetProp(t,"sizeDelta");if(size==null)return;
-            var a=GetProp(t,"anchorMin");
-            var mid=MakeVector(a.GetType(),.5f,.5f,0);
-            SetProp(t,"anchorMin",mid);SetProp(t,"anchorMax",mid);SetProp(t,"pivot",mid);
-            SetProp(t,"sizeDelta",MakeVector(size.GetType(),w,h,0));
-        }
-        private static void SetScale(object t,float x,float y){
-            var v=GetProp(t,"localScale");if(v!=null)SetProp(t,"localScale",MakeVector(v.GetType(),x,y,1));
-        }
-        private static float ReferenceScale(object panel){
-            // The visible vanilla UI is 320 x 180 logical units (60-unit
-            // Confirm spans about 19% of the screen), not the oversized backdrop.
-            return 2f/3f;
-        }
-        private static void ApplyOne(PageState state,object row,string key){
-            if(row==null)return;
-            var v=state.Layout[key];var panel=state.Panel;
-            float scale=ReferenceScale(panel);
-            float w=Math.Max(24,v[2])*scale,h=Math.Max(12,v[3])*scale;
-            // Center the category list within the left settings column.
-            // Editor center (174,110) corresponds to native panelLeft center (-40,0).
-            float x=(v[0]-174f)*scale-40f;
-            float y=(110f-v[1])*scale;
-            if(key=="Back"||key=="Confirm"){x=(v[0]-240f)*scale;y=(135f-v[1])*scale;}
-            var pos=GetProp(row,"localPosition");
-            var world=InvokeMethod(panel,"TransformPoint",MakeVector(pos.GetType(),x,y,0));
-            SetScale(row,1,1);SetRectSize(row,w,h);
-            if(world!=null)SetProp(row,"position",world);
-            foreach(var label in GetComponentsInChildrenByTypeName(row,"TMPro.TMP_Text",true)){
-                var t=GetTransform(label);if(Same(t,row))continue;
-                SetRectSize(t,Math.Max(8,w-4),Math.Max(h,15.04f));
-                SetXY(t,v[4]*scale,-.5f-v[5]*scale);
-                SetProp(label,"enableAutoSizing",false);
-            }
-            Log("Layout "+key+" rect="+RectDimension(row,"width")+"x"+RectDimension(row,"height")+" local="+x+","+y+" parent="+GetUnityName(GetParent(row)));
-        }
-        private static void ApplyCategoryGeometry(PageState state){
-            var path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"BepInEx","config","goose.extraoptions.layout.ini");
-            var stamp=File.Exists(path)?File.GetLastWriteTimeUtc(path):DateTime.MinValue;
-            if(!state.LayoutLoaded||state.LayoutStamp!=stamp){
-                state.Layout=LoadLayout();state.LayoutStamp=stamp;state.LayoutLoaded=true;state.GeometryDone=false;
-                state.CursorX=state.Layout["Cursor"][0];state.CursorY=state.Layout["Cursor"][1];
-            }
-            // Do not size hidden/zero-size panel at scene initialization.
-            if(state.GeometryDone||!(GetProp(GetGameObject(state.Panel),"activeInHierarchy") is bool active)||!active||RectDimension(state.Panel,"width")<=0||RectDimension(state.Panel,"height")<=0)return;
-            for(int i=0;i<state.Choices.Count;i++)ApplyOne(state,state.Choices[i],CategoryLabels[i]);
-            if(File.Exists(path)){ApplyOne(state,GetTransform(state.Back),"Back");ApplyOne(state,GetTransform(state.Confirm),"Confirm");} state.GeometryDone=true;
-        }
-        public static void RuntimeAlignCursor(object menu,object selected){
-            try{
+            if (!menuEnabled || assembly == null) return;
+            var m = assembly.MainModule;
+            var options = m.Types.FirstOrDefault(t => t.Name == "OptionsMenuScript");
+            var setup = options?.Methods.FirstOrDefault(x => x.Name == "SetUpTabs" && x.HasBody && x.Parameters.Count == 0);
+            var field = options?.Fields.FirstOrDefault(x => x.Name == "TabRows" && x.FieldType.FullName == "System.String[][]");
+            if (setup == null || field == null) { Log("Native tabs unavailable; skipping integration."); return; }
+            var loads = setup.Body.Instructions.Where(i => i.OpCode == OpCodes.Ldsfld &&
+                i.Operand is FieldReference f && f.FullName == field.FullName).ToArray();
+            if (loads.Length == 0) { Log("Native TabRows lookup unavailable."); return; }
 
-                if(menu==null||selected==null||!Pages.TryGetValue(menu,out var state)||state.Page>=0)return;
-                var row=state.Choices.FirstOrDefault(r=>Under(selected,r));
-                if(row==null)return;
-                var arrow=GetField(GetField(menu,"menuScript"),"versionArrowObj");
-                if(arrow==null||!Under(arrow,row))arrow=GetField(GetField(menu,"gameScript"),"arrowRightObj");
-                if(arrow==null||!Under(arrow,row))return;
-                var t=GetTransform(arrow);var pos=GetProp(t,"localPosition");
-                if(pos==null||!Same(GetParent(t),row))return;
-                var rect=GetProp(row,"rect");
-                float left=GetVectorComponent(rect,"xMin");
-                SetProp(t,"localPosition",MakeVector(pos.GetType(),left+state.CursorX*ReferenceScale(state.Panel),-state.CursorY*ReferenceScale(state.Panel),GetVectorComponent(pos,"z")));
-            }catch{}
-        }
-        private static void Guard(TypeDefinition type,string name,string hook,ModuleDefinition module){
-            var method=type.Methods.Single(m=>m.Name==name&&m.HasBody&&m.Parameters.Count==0);
-            var proc=method.Body.GetILProcessor();var first=method.Body.Instructions[0];
-            proc.InsertBefore(first,Instruction.Create(OpCodes.Ldarg_0));
-            proc.InsertBefore(first,Instruction.Create(OpCodes.Call,ImportRuntimeMethod(module,hook)));
-            proc.InsertBefore(first,Instruction.Create(OpCodes.Brfalse,first));
-            proc.InsertBefore(first,Instruction.Create(OpCodes.Ret));
-        }
-        private static MethodReference ImportRuntimeMethod(ModuleDefinition module,string name)=>module.ImportReference(typeof(OptionsMenuLayoutPatcher).GetMethod(name,BindingFlags.Static|BindingFlags.Public));
-        private static object CurrentEventSystem()=>GetProp(FindType("UnityEngine.EventSystems.EventSystem"),"current");
-        private static bool Under(object child,object parent){
-            for(var t=GetTransform(child);t!=null;t=GetParent(t))if(ReferenceEquals(t,parent)||t.Equals(parent))return true;
-            return false;
-        }
-        private static object CloneRow(object row,object parent){
-            var t=FindType("UnityEngine.Object");
-            var method=t.GetMethods(BindingFlags.Public|BindingFlags.Static).First(m=>m.Name=="Instantiate"&&!m.IsGenericMethod&&m.GetParameters().Length==3&&m.GetParameters()[1].ParameterType.Name=="Transform"&&m.GetParameters()[2].ParameterType==typeof(bool));
-            return GetTransform(method.Invoke(null,new[]{GetGameObject(row),parent,(object)false}));
-        }
-        private static object GetRowFromTextField(object menu,string field){var t=GetTransform(GetField(menu,field));return t==null?null:GetParent(t);}
-        private static object[] Buttons(object row)=>GetComponentsInChildrenByTypeName(row,"UnityEngine.UI.Selectable",true).Where(b=>!(GetProp(b,"interactable") is bool v)||v).OrderBy(b=>GetVectorComponent(GetProp(GetTransform(b),"localPosition"),"x")).ToArray();
-        private static void SetLink(object button,string field,object target){
-            var nav=GetProp(button,"navigation");if(nav==null)return;
-            var mode=nav.GetType().GetProperty("mode");SetProp(nav,"mode",Enum.Parse(mode.PropertyType,"Explicit"));
-            SetProp(nav,field,target);SetProp(button,"navigation",nav);
-        }
-        private static bool Same(object a,object b)=>ReferenceEquals(a,b)||(a!=null&&a.Equals(b));
-        private static void Connect(object[] upper,object[] lower){
-            if(upper.Length==0||lower.Length==0)return;
-            for(int j=0;j<upper.Length;j++)SetLink(upper[j],"selectOnDown",lower[Math.Min(j,lower.Length-1)]);
-            for(int j=0;j<lower.Length;j++)SetLink(lower[j],"selectOnUp",upper[Math.Min(j,upper.Length-1)]);
-        }
-        private static object FindConfirm(object panel){
-            foreach(var b in GetComponentsInChildrenByTypeName(panel,"UnityEngine.UI.Button",true)){
-                var click=GetProp(b,"onClick");
-                var count=InvokeNoArg(click,"GetPersistentEventCount");
-                if(count is int n)for(int i=0;i<n;i++)if((string)InvokeMethod(click,"GetPersistentMethodName",i)=="Confirm")return b;
+            // Do not rewrite the game's tab logic or its static readonly array. Supply
+            // the extended per-menu row list only to the original SetUpTabs lookups.
+            var il = setup.Body.GetILProcessor();
+            var first = setup.Body.Instructions[0];
+            il.InsertBefore(first, Instruction.Create(OpCodes.Ldarg_0));
+            il.InsertBefore(first, Instruction.Create(OpCodes.Call, Import(m, nameof(PrepareNativeTabs))));
+            foreach (var load in loads)
+            {
+                var self = Instruction.Create(OpCodes.Ldarg_0);
+                il.InsertAfter(load, self);
+                il.InsertAfter(self, Instruction.Create(OpCodes.Call, Import(m, nameof(GetNativeRows))));
             }
-            return GetComponentsInChildrenByTypeName(panel,"UnityEngine.UI.Button",true).FirstOrDefault(b=>GetComponentsInChildrenByTypeName(b,"TMPro.TMP_Text",true).Any(t=>string.Equals(GetProp(t,"text") as string,"Confirm",StringComparison.OrdinalIgnoreCase)));
-        }
-        private static void BindClick(object button,Action action){
-            var prop=button.GetType().GetProperty("onClick");
-            var click=Activator.CreateInstance(prop.PropertyType);
-            var add=click.GetType().GetMethods().Single(m=>m.Name=="AddListener"&&m.GetParameters().Length==1);
-            var callback=Delegate.CreateDelegate(add.GetParameters()[0].ParameterType,action.Target,action.Method);
-            add.Invoke(click,new object[]{callback});prop.SetValue(button,click,null);
-        }
-        private static void SetXY(object row,float x,float y){
-            var p=GetProp(row,"anchoredPosition");
-            if(p!=null)SetProp(row,"anchoredPosition",MakeVector(p.GetType(),x,y,0));
-        }
-        private static PageState Init(object menu){
-            var filter=GetFilterRow(menu);var root=GetParent(filter);
-            if(root==null)return null;
-            var audio=new[]{"musicText","sfxText","fullscreenText","resolutionText","vSyncText","filterText","dimText"}.Select(f=>GetRowFromTextField(menu,f)).ToList();
-            var gameplay=new[]{"battleCamMoveText","pauseInBackgroundText","runModeText"}.Select(f=>GetRowFromTextField(menu,f)).ToList();
-            if(audio.Any(x=>x==null)||gameplay.Any(x=>x==null)){Log("Category initialization skipped: native row missing.");return null;}
-            var custom=new[]{"shinyOdds","expRate","satsRate","worldZoom"}.Select(n=>TransformFind(root,n)).Where(x=>x!=null).ToList();
-            var owner=GetField(menu,"menuScript")??GetField(menu,"gameScript");
-            // Unity objects may compare equal to null despite a managed wrapper.
-            if(owner==null||GetField(owner,"menuOptions")==null)owner=GetField(menu,"gameScript");
-            var panel=GetTransform(GetField(owner,"menuOptions"))??GetTransform(menu);
-            var confirm=FindConfirm(panel);
-            if(confirm==null){Log("Category initialization skipped: Confirm button not found.");return null;}
-            var state=new PageState{Panel=panel,Confirm=confirm,Rows=new[]{audio,gameplay,custom}};
-            try{
-                for(int i=0;i<(custom.Count==0?2:3);i++){
-                    int page=i;
-                    var row=CloneRow(GetTransform(confirm),panel);
-                    SetUnityName(row,"extraOptionsPage"+i);
-                    SetActive(GetGameObject(row),false);
-                    state.Choices.Add(row);
-                    var button=GetComponentByTypeName(row,"UnityEngine.UI.Button");
-                    if(button==null)throw new InvalidOperationException("Cloned Confirm has no Button");
-                    var label=GetComponentsInChildrenByTypeName(row,"TMPro.TMP_Text",true).FirstOrDefault();
-                    if(label==null)throw new InvalidOperationException("Cloned Confirm has no label");
-                    SetProp(label,"text",CategoryLabels[i]);
-                    BindClick(button,()=>OpenPage(menu,state,page));
-                }
-                var ct=GetTransform(confirm);
-                var back=CloneRow(ct,GetParent(ct));
-                state.Back=GetComponentByTypeName(back,"UnityEngine.UI.Button");
-                SetUnityName(back,"extraOptionsBack");
-                SetActive(GetGameObject(back),false);
-                var backLabel=GetComponentsInChildrenByTypeName(back,"TMPro.TMP_Text",true).FirstOrDefault();
-                if(state.Back==null||backLabel==null)throw new InvalidOperationException("Back button clone incomplete");
-                SetProp(backLabel,"text","Back");
-                BindClick(state.Back,()=>RuntimeReturnToList(menu));
-                var cp=GetProp(ct,"anchoredPosition");
-                SetXY(back,GetVectorComponent(cp,"x")-RectDimension(ct,"width")-8f,GetVectorComponent(cp,"y"));
-                return state;
-            }catch{
-                foreach(var row in state.Choices)SetActive(GetGameObject(row),false); if(state.Back!=null)SetActive(GetGameObject(state.Back),false);
-                throw;
+            // Insertion can extend branch distances beyond short-branch limits.
+            foreach (var ins in setup.Body.Instructions)
+            {
+                if (ins.OpCode == OpCodes.Br_S) ins.OpCode = OpCodes.Br;
+                else if (ins.OpCode == OpCodes.Brfalse_S) ins.OpCode = OpCodes.Brfalse;
+                else if (ins.OpCode == OpCodes.Brtrue_S) ins.OpCode = OpCodes.Brtrue;
+                else if (ins.OpCode == OpCodes.Beq_S) ins.OpCode = OpCodes.Beq;
+                else if (ins.OpCode == OpCodes.Bne_Un_S) ins.OpCode = OpCodes.Bne_Un;
+                else if (ins.OpCode == OpCodes.Bge_S) ins.OpCode = OpCodes.Bge;
+                else if (ins.OpCode == OpCodes.Bge_Un_S) ins.OpCode = OpCodes.Bge_Un;
+                else if (ins.OpCode == OpCodes.Bgt_S) ins.OpCode = OpCodes.Bgt;
+                else if (ins.OpCode == OpCodes.Bgt_Un_S) ins.OpCode = OpCodes.Bgt_Un;
+                else if (ins.OpCode == OpCodes.Ble_S) ins.OpCode = OpCodes.Ble;
+                else if (ins.OpCode == OpCodes.Ble_Un_S) ins.OpCode = OpCodes.Ble_Un;
+                else if (ins.OpCode == OpCodes.Blt_S) ins.OpCode = OpCodes.Blt;
+                else if (ins.OpCode == OpCodes.Blt_Un_S) ins.OpCode = OpCodes.Blt_Un;
+                else if (ins.OpCode == OpCodes.Leave_S) ins.OpCode = OpCodes.Leave;
             }
-        }
-        private static void Select(object obj){
-            if(obj!=null)InvokeMethod(CurrentEventSystem(),"SetSelectedGameObject",obj);
-        }
-        private static void OpenPage(object menu,PageState state,int page){
-            try{InvokeNoArg(menu,"PlayClickSFX");state.Page=page;RuntimeReflowOptionsMenu(menu);Select(GetField(menu,"firstButtonObj"));}
-            catch(Exception ex){Log("Opening category failed: "+ex);}
-        }
-        public static bool RuntimeOwnerCancel(object owner){
-            var panel=GetField(owner,"menuOptions");
-            if(!(GetProp(panel,"activeSelf") is bool active)||!active)return false;
-            return RuntimeReturnToList(GetField(owner,"optionsMenuScript"));
-        }
-        public static bool RuntimeReturnToList(object menu){
-            if(menu==null||!Pages.TryGetValue(menu,out var state)||state.Page<0)return false;
-            int previous=state.Page;
-            state.Page=-1;
-            InvokeNoArg(menu,"PlayClickSFX");
-            RuntimeReflowOptionsMenu(menu);
-            Select(GetGameObject(Buttons(state.Choices[previous]).FirstOrDefault()));
-            return true;
-        }
-        public static void RuntimeReflowOptionsMenu(object menu){
-            try{
-                if(!_enabled||menu==null)return;
-                if(!Pages.TryGetValue(menu,out var state)){
-                    state=Init(menu);if(state==null)return;Pages.Add(menu,state);
+            // If setup fails, later feature refreshes must not leave unmanaged clones
+            // visible over a stock tab. Successful setup leaves all visibility native.
+            var refresh = options.Methods.FirstOrDefault(x => x.Name == "RefreshUI" && x.HasBody);
+            if (refresh != null)
+            {
+                var rIL = refresh.Body.GetILProcessor();
+                foreach (var ret in refresh.Body.Instructions.Where(i => i.OpCode == OpCodes.Ret).ToArray())
+                {
+                    ret.OpCode = OpCodes.Ldarg_0;
+                    var call = Instruction.Create(OpCodes.Call, Import(m, nameof(HideUnmanagedRows)));
+                    rIL.InsertAfter(ret, call);
+                    rIL.InsertAfter(call, Instruction.Create(OpCodes.Ret));
                 }
-                ApplyCategoryGeometry(state); if(state.AppliedPage==state.Page)return;
-                var rows=state.Page<0?state.Choices:state.Rows[state.Page];
-                foreach(var r in state.Rows.SelectMany(x=>x).Concat(state.Choices))SetActive(GetGameObject(r),rows.Any(x=>Same(x,r)));
+            }
+            Log("Installed native Custom tab prefix and " + loads.Length + " TabRows lookups.");
+        }
+        private static MethodReference Import(ModuleDefinition m, string name) =>
+            m.ImportReference(typeof(OptionsMenuLayoutPatcher).GetMethod(name, BindingFlags.Public | BindingFlags.Static));
 
-                var chain=rows.Select(Buttons).Where(b=>b.Length>0).ToList();
-                if(chain.Count==0)return;
-                SetActive(GetGameObject(state.Back),state.Page>=0); var confirm=state.Page>=0?new[]{state.Back,state.Confirm}:new[]{state.Confirm};
-                for(int i=0;i+1<chain.Count;i++)Connect(chain[i],chain[i+1]);
-                Connect(chain.Last(),confirm);
-                Connect(confirm,chain.First());
-                foreach(var group in chain){
-                    for(int i=0;i<group.Length;i++){
-                        SetLink(group[i],"selectOnLeft",i>0?group[i-1]:group[i]);
-                        SetLink(group[i],"selectOnRight",i+1<group.Length?group[i+1]:group[i]);
+        public static string[][] GetNativeRows(string[][] original, object menu)
+        {
+            if (menu != null && original != null && original.Length == 3 &&
+                States.TryGetValue(menu, out var state) && state.Ready)
+                return original.Concat(new[] { state.RowNames }).ToArray();
+            return original;
+        }
+
+        public static void PrepareNativeTabs(object menu)
+        {
+            if (!menuEnabled || menu == null || GetField(menu, "tabsSetUp") is bool already && already) return;
+            var state = States.GetValue(menu, _ => new TabState());
+            if (state.Ready) return;
+            object clone = null;
+            object root = null;
+            try
+            {
+                var top = TransformFind(GetTransform(menu), "top");
+                var template = GetFilterRow(menu);
+                root = GetParent(template);
+                if (!Alive(top) || !Alive(root)) throw new InvalidOperationException("Missing native top or Pixel Filter row.");
+                var tabs = Children(top).Where(t => GetProp(GetGameObject(t), "activeSelf") is bool b && b
+                    && Alive(GetComponentByTypeName(t, "UnityEngine.UI.Image"))
+                    && !Alive(GetComponentByTypeName(t, "TMPro.TMP_Text"))).ToList();
+                if (tabs.Count != 3) throw new InvalidOperationException("Expected three stock tabs, found " + tabs.Count);
+
+                // Create rows BEFORE native SetUpTabs scans the hierarchy; OnEnable
+                // precedes Start/RefreshUI when an options panel is first activated.
+                Goose.Monsterpatch.ShinyOddsPatcher.ShinyOddsPatcher.RuntimeEnsureShinyRow(menu);
+                Goose.Monsterpatch.ExpRatesPatcher.ExpRatesPatcher.RuntimeEnsureExpRateRow(menu);
+                Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.RuntimeEnsureExpRateRow(menu);
+                Goose.Monsterpatch.SatsRatesPatcher.SatsRatesPatcher.EnsureZoomRow(menu);
+                EnsureRetroRow(menu, template, root);
+                state.RowNames = CustomRows.Where(n => Alive(TransformFind(root, n))).ToArray();
+                foreach (var rowName in state.RowNames) SetActive(GetGameObject(TransformFind(root, rowName)), false);
+                if (state.RowNames.Length != CustomRows.Length)
+                    throw new InvalidOperationException("Custom rows missing: " + string.Join(", ", CustomRows.Except(state.RowNames)));
+
+                // Force the main-menu layout group to compute the original locations;
+                // the in-game panel instead has explicit positions in its prefab.
+                InvokeMethod(FindType("UnityEngine.UI.LayoutRebuilder"), "ForceRebuildLayoutImmediate", top);
+                tabs = tabs.OrderBy(t => GetVectorComponent(GetProp(t, "localPosition"), "x")).ToList();
+                var positions = tabs.Select(t => GetProp(t, "localPosition")).ToArray();
+                var widths = tabs.Select(t => GetVectorComponent(GetProp(t, "rect"), "width")).ToArray();
+                var heights = tabs.Select(t => GetVectorComponent(GetProp(t, "rect"), "height")).ToArray();
+                var topWidth = GetVectorComponent(GetProp(top, "rect"), "width");
+                float center = (GetVectorComponent(positions[0], "x") + GetVectorComponent(positions[2], "x")) / 2f;
+                float y = GetVectorComponent(positions[0], "y");
+                float span = GetVectorComponent(positions[2], "x") - GetVectorComponent(positions[0], "x")
+                    + (widths[0] + widths[2]) / 2f;
+                if (span < 40 || widths.Any(w => w <= 0)) { span = topWidth > 40 ? topWidth * .85f : 246f; center = 0; y = 0; }
+                float width = (span - 6f) / 4f;
+                float height = heights[0] > 0 ? heights[0] : 20f;
+
+                clone = Clone(tabs[2], top);
+                if (!Alive(clone)) throw new InvalidOperationException("Could not clone native tab.");
+                SetUnityName(clone, CustomTab);
+                var label = GetComponentsInChildrenByTypeName(clone, "TMPro.TMP_Text", true).FirstOrDefault();
+                if (!Alive(label)) throw new InvalidOperationException("Native tab label was not found.");
+                SetProp(label, "text", "Custom");
+                SetActive(GetGameObject(clone), true);
+                tabs.Add(clone);
+
+                // Use the same four-slot geometry for both prefabs, maintaining the
+                // measured stock span and height. Native Setup sorts by actual x.
+                var layout = GetComponentByTypeName(top, "UnityEngine.UI.LayoutGroup");
+                if (Alive(layout)) SetProp(layout, "enabled", false);
+                for (int i = 0; i < tabs.Count; i++)
+                {
+                    var t = tabs[i];
+                    float x = center + (i - 1.5f) * (width + 2f);
+                    SetRect(t, width, height, x, y);
+                    foreach (var txt in GetComponentsInChildrenByTypeName(t, "TMPro.TMP_Text", true))
+                    {
+                        var rt = GetTransform(txt);
+                        if (!Alive(rt)) continue;
+                        var size = GetProp(rt, "sizeDelta");
+                        var pos = GetProp(rt, "anchoredPosition");
+                        if (size != null && pos != null)
+                        {
+                            var anch = GetProp(rt, "anchorMin");
+                            var anchMax = GetProp(rt, "anchorMax");
+                            if (Math.Abs(GetVectorComponent(anch, "x") - GetVectorComponent(anchMax, "x")) < .01f)
+                                SetProp(rt, "sizeDelta", MakeVector(size.GetType(), width - 4f, GetVectorComponent(size, "y"), 0));
+                        }
+                        SetProp(txt, "enableAutoSizing", true);
+                        var oldFont = GetProp(txt, "fontSize");
+                        if (oldFont is float fs && fs > 0)
+                        {
+                            SetProp(txt, "fontSizeMin", fs * .65f);
+                            SetProp(txt, "fontSizeMax", fs);
+                        }
                     }
                 }
-                SetLink(state.Confirm,"selectOnLeft",state.Page>=0?state.Back:chain.Last().Last()); if(state.Page>=0){SetLink(state.Back,"selectOnRight",state.Confirm);SetLink(state.Back,"selectOnLeft",chain.Last().First());}
-                SetLink(state.Confirm,"selectOnRight",chain.First().First());
-                SetField(menu,"firstButtonObj",GetGameObject(chain.First().First())); state.AppliedPage=state.Page;
-            }catch(Exception ex){Log("Category layout failed: "+ex);}
-        }        // IMPORTANT: preloader-safe reflection helpers.
-        // This patcher intentionally does not reference UnityEngine or Assembly-CSharp at compile time.
-        // Referencing those assemblies directly from a preloader patcher can load them too early and prevent patching.
+                state.Ready = true;
+                Log("Custom native tab prepared: " + string.Join(", ", state.RowNames) + "; width=" + width);
+            }
+            catch (Exception ex)
+            {
+                state.Ready = false;
+                if (Alive(clone)) SetActive(GetGameObject(clone), false);
+                if (Alive(root)) foreach (var name in CustomRows) SetActive(GetGameObject(TransformFind(root, name)), false);
+                Log("Native tab preparation failed (stock tab fallback): " + ex);
+            }
+        }
+
+        public static void HideUnmanagedRows(object menu)
+        {
+            try
+            {
+                if (menu == null || States.TryGetValue(menu, out var state) && state.Ready) return;
+                var root = GetParent(GetFilterRow(menu));
+                foreach (var name in CustomRows) SetActive(GetGameObject(TransformFind(root, name)), false);
+            }
+            catch (Exception ex) { Log("Hide unmanaged rows: " + ex.Message); }
+        }
+
+        private static void EnsureRetroRow(object menu, object template, object root)
+        {
+            var row = TransformFind(root, RetroRow);
+            if (!Alive(row))
+            {
+                row = Clone(template, root);
+                if (!Alive(row)) throw new InvalidOperationException("Could not clone Retro Filter row.");
+                SetUnityName(row, RetroRow);
+                var buttons = GetComponentsInChildrenByTypeName(row, "UnityEngine.UI.Button", true)
+                    .OrderBy(b => GetVectorComponent(GetProp(GetTransform(b), "position"), "x")).ToArray();
+                if (buttons.Length != 2) throw new InvalidOperationException("Retro Filter row expected two arrow buttons.");
+                BindClick(buttons[0], () => RetroModes.Cycle(menu, -1));
+                BindClick(buttons[1], () => RetroModes.Cycle(menu, 1));
+                SetActive(GetGameObject(row), false);
+            }
+            RetroModes.Refresh(menu);
+        }
+
+        public static void RuntimeRefreshRetroLabel(object menu, string text)
+        {
+            var root = GetParent(GetFilterRow(menu));
+            var row = TransformFind(root, RetroRow);
+            if (!Alive(row)) return;
+            var label = GetComponentByTypeName(TransformFind(row, "txtFilter"), "TMPro.TMP_Text");
+            if (!Alive(label)) label = GetComponentsInChildrenByTypeName(row, "TMPro.TMP_Text", true).FirstOrDefault();
+            if (Alive(label)) SetProp(label, "text", text);
+        }
+
+        private static bool Alive(object value) => value != null && !value.Equals(null);
+        private static IEnumerable<object> Children(object transform)
+        {
+            var count = GetProp(transform, "childCount");
+            if (!(count is int n)) yield break;
+            for (int i = 0; i < n; i++) yield return InvokeMethod(transform, "GetChild", i);
+        }
+        private static object Clone(object template, object parent)
+        {
+            var t = FindType("UnityEngine.Object");
+            var method = t.GetMethods(BindingFlags.Public | BindingFlags.Static).First(m => m.Name == "Instantiate" &&
+                !m.IsGenericMethod && m.GetParameters().Length == 3 && m.GetParameters()[1].ParameterType.Name == "Transform" &&
+                m.GetParameters()[2].ParameterType == typeof(bool));
+            return GetTransform(method.Invoke(null, new[] { GetGameObject(template), parent, (object)false }));
+        }
+        private static void BindClick(object button, Action action)
+        {
+            var prop = button.GetType().GetProperty("onClick");
+            var click = Activator.CreateInstance(prop.PropertyType);
+            var add = click.GetType().GetMethods().Single(m => m.Name == "AddListener" && m.GetParameters().Length == 1);
+            var callback = Delegate.CreateDelegate(add.GetParameters()[0].ParameterType, action.Target, action.Method);
+            add.Invoke(click, new object[] { callback });
+            prop.SetValue(button, click, null);
+        }
+        private static void SetRect(object t, float w, float h, float x, float y)
+        {
+            var anchor = GetProp(t, "anchorMin");
+            var size = GetProp(t, "sizeDelta");
+            var pos = GetProp(t, "anchoredPosition");
+            var mid = MakeVector(anchor.GetType(), .5f, .5f, 0);
+            SetProp(t, "anchorMin", mid); SetProp(t, "anchorMax", mid); SetProp(t, "pivot", mid);
+            SetProp(t, "sizeDelta", MakeVector(size.GetType(), w, h, 0));
+            SetProp(t, "anchoredPosition", MakeVector(pos.GetType(), x, y, 0));
+        }
+
         private static object GetField(object obj, string name)
         {
             if (obj == null) return null;
@@ -493,28 +461,6 @@ namespace Goose.Monsterpatch.OptionsMenuLayoutPatcher
 
 
 
-        private static void LoadConfig(){
-            if(_initialized)return;_initialized=true;
-            try{
-                string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"BepInEx","config",ConfigFileName);
-                if(!File.Exists(path))return;
-                foreach(var raw in File.ReadAllLines(path)){
-                    var pair=raw.Split(new[]{'='},2);
-                    if(pair.Length==2&&pair[0].Trim().Equals("Enabled",StringComparison.OrdinalIgnoreCase)&&bool.TryParse(pair[1].Trim(),out var value))_enabled=value;
-                }
-            }catch(Exception ex){Log("Config load failed: "+ex.Message);}
-        }
-        private static void Log(string msg)=>Console.WriteLine("[Monsterpatch Options Menu Layout Patcher] "+msg);
+        private static void Log(string msg) => Console.WriteLine("[Monsterpatch Native Custom Tab] " + msg);
     }
 }
-
-
-
-
-
-
-
-
-
-
-

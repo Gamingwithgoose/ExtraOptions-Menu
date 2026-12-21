@@ -1,3 +1,17 @@
+## v0.3.7 - Sparkly Odds
+
+Custom > Sparkly Odds now offers 1/300 (vanilla), 1/200, 1/150, 1/100, 1/50 and 1/25. Scaling uses the new base of 300; existing saved denominators remain intact.
+
+## v0.3.6 — Monsterpatch December 20, 2026 native options tabs
+
+ExtraOptions now integrates into the three native tabs instead of providing its own category list. Custom is the fourth tab, and all four buttons share the stock tab strip's measured width. The game's tab navigation and settings-opening behavior remain native.
+
+Custom rows: Shiny Odds, EXP Rate, SATs Multiplier, World Zoom, Filter (None / DMG Filter / GBC Filter). The custom Filter row is now independent of the removed native Retro Filter row; the stock Pixel Filter remains in the original native tab.
+
+The legacy Options Menu Layout configuration entries and layout INI do not control the new tab geometry. Existing gameplay/retro settings and their storage remain unchanged. The notes below describe older releases and experiments.
+
+Validation: clean Release compile; offline Mono.Cecil patch of December 20 Assembly-CSharp.dll written and read successfully. In-game display and mouse/controller behavior still require testing. Build with build.bat and install the resulting single patcher; do not install the validation copy of Assembly-CSharp.dll.
+
 # Monsterpatch Extra Options
 
 Merged preloader patcher for Monsterpatch that combines the working Extra Options features into one DLL.
@@ -282,3 +296,74 @@ Options opens to Audio/Video, Gameplay, and Custom where available. Back returns
 
 Build the patcher with build.bat. Install only Release\BepInEx\patchers\Monsterpatch_ExtraOptions_Patcher.dll (requires BepInEx 5). 
 
+
+### Retro Filter
+The native Retro Filter appears under Custom when the game exposes retroFilterText. Versions without the native row remain supported. This change does not recreate the filter if the game removes it.
+
+### Three-mode filter test
+Custom > Filter cycles None, MP Retro, GBC Retro. GBC is an experimental procedural LCD grid overlay, not a full Libretro shader port. Native MP Retro remains required. Selection is saved immediately.
+
+### Filter test follow-up
+Custom navigation follows native sibling order. The rejected GBC screen-door overlay is disabled pending source-pixel shader implementation; GBC selection currently displays unfiltered graphics.
+
+Retro Filter controller navigation: identify left/right via native click bindings; use world X coordinates for other rows.
+
+### GBC camera shader test
+Windows Unity 2022.3.37f1 shader bundle embedded in patcher. GBC Retro uses a camera OnRenderImage blit with source-cell sampling, LCD color mixing and antialiased cell boundaries; no screen-door overlay. Initial source height 270 is provisional. This is a simplified effect, not the original seven-pass preset. Native MP Retro remains dependent on game shaders. Camera attachment, appearance and scene transitions require in-game testing. Shader source and Unity bundle builder are in GBCShaderBuild.
+
+GBC bundle compatibility fix: enable com.unity.modules.assetbundle and imageconversion in the Unity build project. Rebuilt with Unity 2022.3.37f1; previous missing-module warnings absent. Runtime loading still requires verification.
+
+GBC sharpness test: sample original frame UV instead of resampling onto a provisional 270-line grid; reduce LCD gap contrast, color mixing and black-level lift. Cell spacing remains provisional; visual alignment and appearance need testing.
+
+GBC contrast test: retain original frame sampling, increase cell gap width and contrast, add mild LCD color mixing. Grid resolution remains provisional; not a faithful seven-pass port.
+
+GBC alignment test: preserved verified copies of the previous visible 270-height DLL, shader, bundle and runtime source outside the repository in RetroFilter-Preservation/Working-GBC-270-visible. Changed only logical height to 180 (320x180 at 16:9), retaining sharp sampling and contrast. This is a provisional alignment experiment, not a confirmed native resolution.
+
+GBC projected-cell experiment: use player sprite pixelsPerUnit and world scale, current orthographic projection and world-origin phase; sample one framebuffer texel per cell. Title fallback remains 180 lines; gameplay UI and sprite alignment require testing. No temporal history. Previous 180 and 270 builds preserved externally.
+
+GBC projection crash fix: handle absent source texture/properties, isolate projection errors from rendering, use fixed 180-line fallback when projection unavailable. Player.log confirmed shader loaded but UpdateGrid threw NullReferenceException; runtime retest required.
+
+GBC native-target experiment: main camera renders to point-filtered low-resolution RenderTexture (270 lines title; gameplay height derived from sprite density and orthographic size). Post-render shader presents actual source texels to backbuffer. Original camera target/rect restored after each render; None/MP Retro unchanged. Existing offscreen cameras skipped. Experimental camera callback presentation, UI, zoom and scene compatibility need runtime validation. Previous DLL, shader, bundle and runtime source hash-verified under RetroFilter-Preservation/Pre-LowRes-Pipeline.
+
+### Low-resolution experiment rollback
+Rejected by hardware testing: blurred UI and jerky movement on stopping. Archived rejected implementation under RetroFilter-Preservation/Rejected-LowRes-Pipeline; restored hash-verified Working-GBC-270-visible DLL, shader, bundle and runtime source. Full-resolution rendering retained; LCD alignment remains unresolved. Do not use low-resolution camera target or global camera changes for this filter.
+
+### Sprite UV GBC test
+GBC mode no longer injects OnRenderImage. Experimental source-texel shader on SpriteRenderer/TilemapRenderer materials using Sprites/Default only; native palette swap, light mask and UI shaders deliberately untouched. Reversible material shader changes, periodic discovery of new objects, original camera/render resolution unchanged. Not full scene coverage or exact Libretro port. See [GBC UV] eligible materials diagnostics. Previous baseline backed up in RetroFilter-Preservation/Pre-SpriteUV.
+
+Custom UV experiment: replace compatible world palette-swap shader using 20 original material color pairs, mask origin/size and texture, then apply per-texel LCD shading. Mask polarity/blending and native shader equivalence are unverified approximations; UI shaders deliberately excluded. Restore original shaders when switching modes. Prior build archived in RetroFilter-Preservation/Pre-CustomUV. Test daytime/nighttime and movement before considering release.
+
+### Retro filter development status
+See [RETRO-FILTER-STATUS.md](RETRO-FILTER-STATUS.md) before any further filter changes. It records rejected experiments, verified observations, remaining gaps, and rollback locations. Latest custom UV test replaced one world material but produced no visible title-screen effect.
+
+Custom UV gameplay follow-up: overworld grid visible but movement jumpy; rejected for smoothness. See RETRO-FILTER-STATUS.md for evidence and profiling gates.
+
+Frame-pacing isolation build: removed recurring renderer scan, added [GBC PERF] diagnostics. See RETRO-FILTER-STATUS.md.
+Frame diagnostics: all three modes approximately 120 FPS, no measured frames above 25 ms; motion-dependent grid visibility suggests spatial aliasing. See RETRO-FILTER-STATUS.md.
+
+GBC integrated coverage test: thicker lines, analytic UV coverage, UI shader inventory. Smooth baseline preserved; UI not yet filtered.
+
+UI coverage test: darker GBC gaps, texture-space LCD on custom palette UI images. TMP text and other UI remain unsupported; palette parity and clipping need testing. Integrated coverage baseline preserved.
+
+Rejected stretched UI texels; new UI-only uniform pitch test. See RETRO-FILTER-STATUS.md.
+
+DMG Filter replaces native MP Retro; GBC Filter renamed. Shared LCD shaders with green palette in DMG mode. Title switching refresh test, native overlay disabled. See RETRO-FILTER-STATUS.md.
+
+DMG palette refinement: continuous green tonal gradient instead of hard four-shade quantization to preserve dark sprite detail. Previous build preserved.
+
+DMG contrast refinement: muted green ramp, softer highlights and shadows. Backup and detailed status recorded.
+
+DMG endpoint refinement and reversible TMP base text tint. Original colors restored on filter switch. See RETRO-FILTER-STATUS.md for limits.
+
+DMG olive refinement: warmer palette, matching TMP tint and softer DMG-only grid; GBC unchanged. Previous build preserved and status updated.
+
+DMG tonal separation and color-space-aware palette test; previous build preserved. See RETRO-FILTER-STATUS.md.
+
+Resolution-adaptive LCD test: integer UI cell pitch and derivative-based world coverage stabilization, both filters. No camera changes. See RETRO-FILTER-STATUS.md.
+
+### GBC color correction
+GBC now preserves source RGB with neutral grid shading and no experimental UI palette substitution. DMG green palette and native world day/night path retained. Visual validation pending.
+
+GBC native-color overlay test: original world and UI shaders retained; screen-space grid only. DMG unchanged. Visual validation pending.
+
+Native palette reconstruction test: original compiled shader matching and mask behavior restored in grid shader implementation. No overlay. In-game validation pending.

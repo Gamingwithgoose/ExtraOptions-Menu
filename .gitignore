@@ -6,3 +6,9 @@
 
 **/.vs/
 /Release/
+
+GBCShaderBuild/Library/
+GBCShaderBuild/Temp/
+GBCShaderBuild/Logs/
+GBCShaderBuild/obj/
+GBCShaderBuild/BundleOutput/

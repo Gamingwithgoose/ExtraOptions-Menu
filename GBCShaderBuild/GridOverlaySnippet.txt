@@ -1,0 +1,85 @@
+        // GBC is a neutral overlay, not a replacement for native sprite/UI shaders.
+        static object gridTexture;
+        static int gridPitch, lastGridFrame=-1;
+        static bool gridError, gridLogged;
+        static void PatchGrid(AssemblyDefinition a)
+        {
+            foreach(var name in new[]{"MenuScript","GameScript","OptionsMenuScript"})
+            {
+                var t=a.MainModule.Types.FirstOrDefault(x=>x.Name==name);
+                if(t==null)continue;
+                var f=t.Methods.FirstOrDefault(x=>x.Name=="OnGUI"&&!x.HasParameters);
+                if(f==null)
+                {
+                    f=new MethodDefinition("OnGUI",Mono.Cecil.MethodAttributes.Private,a.MainModule.TypeSystem.Void);
+                    t.Methods.Add(f); f.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+                }
+                if(!f.HasBody)continue;
+                var il=f.Body.GetILProcessor();
+                var hook=a.MainModule.ImportReference(typeof(RetroModes).GetMethod(nameof(DrawGbcGrid)));
+                foreach(var ret in f.Body.Instructions.Where(x=>x.OpCode==OpCodes.Ret).ToArray())
+                {
+                    ret.OpCode=OpCodes.Call;ret.Operand=hook;
+                    il.InsertAfter(ret,Instruction.Create(OpCodes.Ret));
+                }
+                Console.WriteLine("[GBC grid] Hooked "+name+".OnGUI");
+            }
+        }
+        public static void DrawGbcGrid()
+        {
+            if(mode!=2||gridError)return;
+            try
+            {
+                var et=T("UnityEngine.Event");
+                var ev=et.GetProperty("current").GetValue(null,null);
+                if(ev==null||Get(ev,"type").ToString()!="Repaint")return;
+                if(frameCount==null)
+                    frameCount=(Func<int>)Delegate.CreateDelegate(typeof(Func<int>),T("UnityEngine.Time").GetProperty("frameCount").GetGetMethod());
+                int frame=frameCount();
+                if(frame==lastGridFrame)return;
+                var screen=T("UnityEngine.Screen");
+                int width=(int)screen.GetProperty("width").GetValue(null,null);
+                int height=(int)screen.GetProperty("height").GetValue(null,null);
+                if(width<=0||height<=0)return;
+                int pitch=Math.Max(2,(int)Math.Floor(height/270.0+.5));
+                var texType=T("UnityEngine.Texture2D");
+                var textureBase=T("UnityEngine.Texture");
+                var colorType=T("UnityEngine.Color");
+                if(gridTexture==null||gridTexture.Equals(null)||gridPitch!=pitch)
+                {
+                    if(gridTexture!=null&&!gridTexture.Equals(null))
+                        Call(T("UnityEngine.Object"),null,"Destroy",new[]{T("UnityEngine.Object")},gridTexture);
+                    var format=T("UnityEngine.TextureFormat");
+                    gridTexture=Activator.CreateInstance(texType,new object[]{pitch,pitch,Enum.Parse(format,"RGBA32"),false});
+                    Prop(gridTexture,"filterMode",Enum.Parse(T("UnityEngine.FilterMode"),"Point"));
+                    Prop(gridTexture,"wrapMode",Enum.Parse(T("UnityEngine.TextureWrapMode"),"Repeat"));
+                    var pixels=Array.CreateInstance(colorType,pitch*pitch);
+                    for(int y=0;y<pitch;y++)for(int x=0;x<pitch;x++)
+                    {
+                        float alpha=(x==0||y==0)?.36f:0f;
+                        pixels.SetValue(Activator.CreateInstance(colorType,0f,0f,0f,alpha),y*pitch+x);
+                    }
+                    Call(texType,gridTexture,"SetPixels",new[]{pixels.GetType()},pixels);
+                    Call(texType,gridTexture,"Apply",new[]{typeof(bool),typeof(bool)},false,true);
+                    gridPitch=pitch;
+                }
+                var gui=T("UnityEngine.GUI");
+                var rect=T("UnityEngine.Rect");
+                var depth=gui.GetProperty("depth");var color=gui.GetProperty("color");var matrix=gui.GetProperty("matrix");
+                var oldDepth=depth.GetValue(null,null);var oldColor=color.GetValue(null,null);var oldMatrix=matrix.GetValue(null,null);
+                try
+                {
+                    depth.SetValue(null,-10000,null);
+                    color.SetValue(null,Activator.CreateInstance(colorType,1f,1f,1f,1f),null);
+                    var mt=T("UnityEngine.Matrix4x4");
+                    matrix.SetValue(null,mt.GetProperty("identity").GetValue(null,null),null);
+                    var dest=Activator.CreateInstance(rect,0f,0f,(float)width,(float)height);
+                    var uv=Activator.CreateInstance(rect,0f,0f,(float)width/pitch,(float)height/pitch);
+                    Call(gui,null,"DrawTextureWithTexCoords",new[]{rect,textureBase,rect,typeof(bool)},dest,gridTexture,uv,true);
+                    lastGridFrame=frame;
+                    if(!gridLogged){gridLogged=true;Console.WriteLine("[GBC grid] Native-color overlay drawn at "+width+"x"+height+" pitch="+pitch);}
+                }
+                finally{matrix.SetValue(null,oldMatrix,null);color.SetValue(null,oldColor,null);depth.SetValue(null,oldDepth,null); }
+            }
+            catch(Exception e){gridError=true;Console.WriteLine("[GBC grid] "+e.GetBaseException());}
+        }
